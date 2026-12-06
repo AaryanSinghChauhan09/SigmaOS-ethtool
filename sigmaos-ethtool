@@ -47,18 +47,33 @@ cmd_list() {
     done
 }
 
+jget() { "$ETHTOOL" "$2" 2>/dev/null | awk -v k="$1" '{line=$0; gsub(/^[ \t]+/,"",line); if (index(line,k":")==1) { sub(/^[^:]*:[ \t]*/,"",line); print line; exit }}'; }
+
 cmd_info() {
     have_ethtool || return 2
-    local i="${1:-}"
-    [[ -n "$i" ]] || { echo "Usage: $PROG info IFACE" >&2; return 1; }
-    "$ETHTOOL" "$i" 2>/dev/null | grep -E 'driver:|Speed:|Duplex:|Link detected:|MAC address:|Auto-negotiation:' | head -10
+    local i="${1:-}" json="${2:-}"
+    [[ "$i" == "--json" || "$i" == "-j" ]] && { json=1; i="${2:-}"; }
+    [[ "$i" == "--json" || "$i" == "-j" ]] && { json=1; i="${3:-}"; }
+    [[ -n "$i" ]] || { echo "Usage: $PROG info IFACE [--json]" >&2; return 1; }
+    if [[ "$json" == "--json" || "$json" == "-j" || "$json" == "1" ]]; then
+        cat <<EOF
+{"iface":"$i","driver":"$(jget driver "$i")","speed":"$(jget Speed "$i")","duplex":"$(jget Duplex "$i")","link":"$(jget 'Link detected' "$i")","mac":"$(jget 'MAC address' "$i")","autoneg":"$(jget 'Auto-negotiation' "$i")"}
+EOF
+    else
+        "$ETHTOOL" "$i" 2>/dev/null | grep -E 'driver:|Speed:|Duplex:|Link detected:|MAC address:|Auto-negotiation:' | head -10
+    fi
 }
 
 cmd_stats() {
     have_ethtool || return 2
-    local i="${1:-}"
-    [[ -n "$i" ]] || { echo "Usage: $PROG stats IFACE" >&2; return 1; }
-    "$ETHTOOL" -S "$i" 2>/dev/null | grep -iE 'rx|tx|error|drop|crc' | head -20
+    local i="${1:-}" json="${2:-}"
+    [[ "$i" == "--json" || "$i" == "-j" ]] && { json=1; i="${2:-}"; }
+    [[ -n "$i" ]] || { echo "Usage: $PROG stats IFACE [--json]" >&2; return 1; }
+    if [[ "$json" == "--json" || "$json" == "-j" || "$json" == "1" ]]; then
+        "$ETHTOOL" -S "$i" 2>/dev/null | awk -F: '/^[ \t]*[a-zA-Z_]/ && $0 !~ /:[ \t]*$/ {n++; k=$1; v=$2; gsub(/^[ \t]+|[ \t]+$/,"",k); gsub(/^[ \t]+|[ \t]+$/,"",v); gsub(/"/,"\\\"",k); gsub(/"/,"\\\"",v); printf "%s\"%s\":%s", (n>1?",":""), k, (v ~ /^[0-9.]+$/ ? v : "\"" v "\"")}' | sed 's/^/{/;s/$/}/' ; echo ''
+    else
+        "$ETHTOOL" -S "$i" 2>/dev/null | grep -iE 'rx|tx|error|drop|crc' | head -20
+    fi
 }
 
 cmd_offload() {
