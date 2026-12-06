@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# sigmaos-ethtool — Ethernet interface diagnostics for SigmaOS.
+# Link state, speed/duplex, driver, stats, and offload features.
+# Inspired by ethtool(8), `ip link`, and NetworkManager device details.
+#
+# Commands:
+#   sigmaos-ethtool list              List interfaces with link state
+#   sigmaos-ethtool info IFACE        Driver, speed, duplex, MAC
+#   sigmaos-ethtool stats IFACE       RX/TX packet/byte/error counters
+#   sigmaos-ethtool offload IFACE     Offload feature flags
+#   -h, --help                        Show this help
+#
+# Exit code: 0 ok, 1 usage, 2 ethtool missing / bad iface.
+
+set -u
+PROG="sigmaos-ethtool"
+ETHTOOL="${SIGMAOS_ETHTOOL:-ethtool}"
+IP="${SIGMAOS_IP:-ip}"
+
+usage() {
+    cat <<EOF
+Usage: $PROG <command> [args]
+
+  list             Interfaces + link state
+  info IFACE       Driver/speed/duplex/MAC
+  stats IFACE      RX/TX counters
+  offload IFACE    Offload features
+  -h, --help       Show this help
+EOF
+}
+
+have_ethtool() {
+    command -v "$ETHTOOL" >/dev/null 2>&1 || {
+        echo "$PROG: ethtool not installed (sudo pacman -S ethtool)" >&2; return 2; }
+}
+
+ifaces() { "$IP" -o link show 2>/dev/null | awk -F': ' '{print $2}' | grep -v ':' | grep -v lo; }
+
+cmd_list() {
+    have_ethtool || return 2
+    local i
+    for i in $(ifaces); do
+        local st speed
+        st=$("$ETHTOOL" "$i" 2>/dev/null | awk '/Link detected/{print $3}')
+        speed=$("$ETHTOOL" "$i" 2>/dev/null | awk '/Speed:/{print $2}')
+        printf '%-16s %-8s %s\n' "$i" "${st:-?}" "${speed:-}"
+    done
+}
+
+cmd_info() {
+    have_ethtool || return 2
+    local i="${1:-}"
+    [[ -n "$i" ]] || { echo "Usage: $PROG info IFACE" >&2; return 1; }
+    "$ETHTOOL" "$i" 2>/dev/null | grep -E 'driver:|Speed:|Duplex:|Link detected:|MAC address:|Auto-negotiation:' | head -10
+}
+
+cmd_stats() {
+    have_ethtool || return 2
+    local i="${1:-}"
+    [[ -n "$i" ]] || { echo "Usage: $PROG stats IFACE" >&2; return 1; }
+    "$ETHTOOL" -S "$i" 2>/dev/null | grep -iE 'rx|tx|error|drop|crc' | head -20
+}
+
+cmd_offload() {
+    have_ethtool || return 2
+    local i="${1:-}"
+    [[ -n "$i" ]] || { echo "Usage: $PROG offload IFACE" >&2; return 1; }
+    "$ETHTOOL" --show-offload "$i" 2>/dev/null | head -30
+}
+
+case "${1:-list}" in
+    list)    cmd_list ;;
+    info)    shift; cmd_info "$@" ;;
+    stats)   shift; cmd_stats "$@" ;;
+    offload) shift; cmd_offload "$@" ;;
+    -h|--help|help) usage; exit 0 ;;
+    "")      cmd_list ;;
+    *) echo "$PROG: unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac
