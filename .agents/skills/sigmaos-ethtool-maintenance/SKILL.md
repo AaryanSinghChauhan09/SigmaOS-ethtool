@@ -1,6 +1,6 @@
 ---
 name: sigmaos-ethtool-maintenance
-description: Maintain SigmaOS-ethtool (sigmaos): Ethernet interface diagnostics — link, driver, stats, offload.
+description: "Maintain SigmaOS-ethtool (sigmaos): Ethernet interface diagnostics — link, driver, stats, offload."
 ---
 
 # SigmaOS-ethtool Maintenance & Parity Skill
