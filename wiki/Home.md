@@ -4,7 +4,7 @@ Ethernet interface diagnostics — link, driver, stats, offload.
 
 ## Overview
 
-`SigmaOS-ethtool` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-ethtool` — Ethernet interface diagnostics — link, driver, stats, offload. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, tested code, and SigmaOS identity only.
 
