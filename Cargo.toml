@@ -3,7 +3,7 @@ name = "sigmaos-ethtool"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS component: SigmaOS-ethtool"
+description = "Ethernet interface diagnostics â link, driver, stats, offload."
 [[bin]]
 name = "sigmaos-ethtool"
 path = "src/main.rs"
