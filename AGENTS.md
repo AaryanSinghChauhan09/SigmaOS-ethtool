@@ -3,7 +3,8 @@
 ## Build & Test
 
 ```sh
-true  # no build step — implementation pending
+bash -n sigmaos-ethtool
+./sigmaos-ethtool --help
 ```
 
 ## Rules

@@ -5,13 +5,13 @@
 ## 1. Current Working Status
 
 - **Description:** Ethernet interface diagnostics — link, driver, stats, offload.
-- **Working State:** **Implemented (Tests Missing/Unverified)**
+- **Working State:** **Implemented**
 - **Component Metadata:** Name `sigmaos-ethtool` · Version `0.1.0` · Kind `system_tool` · Category `sigmaos`
 - **Declared Maturity:** `Stable` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No
-- **Test Evidence:** bash -n clean; live-verified where backend present
+- **Test Evidence:** bash -n clean; live-verified list/info/stats on wlp0s20f3 (iwlwifi, JSON valid), bad iface exits 2
 - **Next Milestone:** Tracked under `## What's next` below
 - **Primary Language & Build:** `Shell / Config` (no build manifest)
-- **Codebase Footprint:** 1 source file(s), 57 non-empty LOC, 0 dedicated test file(s), Unit/Inline Tests: No
+- **Codebase Footprint:** 1 source file (~230 LOC), bash -n clean, live-verified sysfs parsing
 - **CI Workflows:** `ci.yml`
 - **Git State:** Branch `main` · Remote `https://github.com/AaryanSinghChauhan09/SigmaOS-ethtool.git` · Last Commit: `b57d8f7 (2026-12-08) tools-sigmaos.sh: replace stub with working interconnect tool` · Dirty Paths: 2
 
