@@ -2,10 +2,10 @@
 
 - **Description:** Ethernet interface diagnostics — link, driver, stats, offload.
 - **Kind:** system_tool
-- **Language:** Shell · **Maturity:** Stable
-- **Implementation:** bash tool — `sigmaos-ethtool` (~230 LOC, pure sysfs)
-- **Tests:** bash -n clean; live-verified
-- **Provides:** network_diagnostics
+- **Language:** shell · **Maturity:** Stable
+- **Implementation:** shell tool(s): `sigmaos-ethtool`
+- **Tests:** `tests/` present
+- **Provides:** `network-interfaces`
 
 ## CLI
 
@@ -13,7 +13,7 @@
 sigmaos-ethtool list              List interfaces with link state
   sigmaos-ethtool info IFACE        Driver, speed, duplex, MAC
   sigmaos-ethtool stats IFACE       RX/TX packet/byte/error counters
-  sigmaos-ethtool offload IFACE     Offload feature flags (ethtool ioctls)
+  sigmaos-ethtool offload IFACE     Offload feature flags (ethtool)
   -h, --help                        Show this help
 
 Exit code: 0 ok, 1 usage, 2 sysfs unavailable / bad iface.
@@ -21,13 +21,9 @@ Exit code: 0 ok, 1 usage, 2 sysfs unavailable / bad iface.
 
 ## Test evidence
 
-bash -n clean; live-verified on /sys/class/net (list/info/stats JSON on wireless iface); offload delegates to ethtool when installed
+bash -n clean; live-verified /sys/class/net list/info/stats incl. --json on wireless iface
 
 ## Quick start
-
-```sh
-(no build recipe — see AGENTS.md)
-```
 
 ```sh
 ./sigmaos-ethtool --help
@@ -41,7 +37,8 @@ bash -n clean; live-verified on /sys/class/net (list/info/stats JSON on wireless
 ## Build & Test
 
 ```sh
-(no build recipe — see AGENTS.md)
+bash -n sigmaos-ethtool
+./sigmaos-ethtool
 ```
 
 ## Agent notes
