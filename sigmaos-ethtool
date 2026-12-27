@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 # sigmaos-ethtool — Ethernet interface diagnostics for SigmaOS.
-# Link state, speed/duplex, driver, stats, and offload features.
+# Pure sysfs implementation: /sys/class/net/<iface>/ for link state,
+# speed, duplex, MAC, driver, and standard statistics — no ethtool
+# dependency. `offload` requires ethtool (feature bits are ioctl-only)
+# and degrades gracefully when absent.
 # Inspired by ethtool(8), `ip link`, and NetworkManager device details.
 #
 # Commands:
 #   sigmaos-ethtool list              List interfaces with link state
 #   sigmaos-ethtool info IFACE        Driver, speed, duplex, MAC
 #   sigmaos-ethtool stats IFACE       RX/TX packet/byte/error counters
-#   sigmaos-ethtool offload IFACE     Offload feature flags
+#   sigmaos-ethtool offload IFACE     Offload feature flags (ethtool)
 #   -h, --help                        Show this help
 #
-# Exit code: 0 ok, 1 usage, 2 ethtool missing / bad iface.
+# Exit code: 0 ok, 1 usage, 2 sysfs unavailable / bad iface.
 
 set -u
 PROG="sigmaos-ethtool"
+NET="${SIGMAOS_NET:-/sys/class/net}"
 ETHTOOL="${SIGMAOS_ETHTOOL:-ethtool}"
-IP="${SIGMAOS_IP:-ip}"
 
 usage() {
     cat <<EOF
@@ -24,63 +27,161 @@ Usage: $PROG <command> [args]
   list             Interfaces + link state
   info IFACE       Driver/speed/duplex/MAC
   stats IFACE      RX/TX counters
-  offload IFACE    Offload features
+  offload IFACE    Offload features (needs ethtool for ioctls)
   -h, --help       Show this help
+
+Reads $NET directly. SIGMAOS_NET overrides the root.
 EOF
 }
 
-have_ethtool() {
-    command -v "$ETHTOOL" >/dev/null 2>&1 || {
-        echo "$PROG: ethtool not installed (sudo pacman -S ethtool)" >&2; return 2; }
+need_net() {
+    compgen -G "$NET/*/ifindex" >/dev/null || {
+        echo "$PROG: no net devices under $NET" >&2; return 2; }
 }
 
-ifaces() { "$IP" -o link show 2>/dev/null | awk -F': ' '{print $2}' | grep -v ':' | grep -v lo; }
+ifaces() { # non-loopback interface names, sorted
+    local d b
+    for d in "$NET"/*/; do
+        [[ -d "$d" ]] || continue
+        b=$(basename "$d")
+        [[ "$b" == lo ]] && continue
+        # only ethernet-ish or wireless: skip bridges/vlans? keep all but mark kind
+        printf '%s\n' "$b"
+    done | sort
+}
+
+iface_dir() { # IFACE -> dir path or fail
+    local i="${1:-}"
+    [[ -d "$NET/$i" ]] || { echo "$PROG: no such interface: '$i'" >&2; return 2; }
+    printf '%s' "$NET/$i"
+}
+
+catf() { cat "$1" 2>/dev/null || true; }
+
+driver_of() { # IFACE -> driver name via device/driver symlink
+    local d="$1" link tgt
+    link=$(readlink "$d/device/driver" 2>/dev/null) || { printf '?'; return; }
+    tgt=${link##*/}
+    printf '%s' "$tgt"
+}
+
+iface_kind() { # ethernet|wireless|virtual from subsystem/device path
+    local d="$1"
+    if [[ -e "$d/wireless" || -L "$d/device/driver" && $(readlink "$d/device/driver" 2>/dev/null) == *wireless* ]]; then
+        printf 'wireless'
+    elif [[ -e "$d/device" ]]; then
+        printf 'ethernet'
+    else
+        printf 'virtual'
+    fi
+}
+
+link_state() { # operstate -> up/down/unknown
+    local op; op=$(catf "$1/operstate")
+    case "$op" in
+        up) printf 'up' ;;
+        down|lowerlayerdown|dormant|notpresent) printf 'down' ;;
+        *) printf '%s' "${op:-?}" ;;
+    esac
+}
 
 cmd_list() {
-    have_ethtool || return 2
-    local i
+    need_net || return 2
+    printf '%-16s %-10s %-9s %-8s %s\n' IFACE KIND STATE SPEED DRIVER
+    local i d
     for i in $(ifaces); do
-        local st speed
-        st=$("$ETHTOOL" "$i" 2>/dev/null | awk '/Link detected/{print $3}')
-        speed=$("$ETHTOOL" "$i" 2>/dev/null | awk '/Speed:/{print $2}')
-        printf '%-16s %-8s %s\n' "$i" "${st:-?}" "${speed:-}"
+        d=$(iface_dir "$i") || continue
+        printf '%-16s %-10s %-9s %-8s %s\n' "$i" "$(iface_kind "$d")" \
+            "$(link_state "$d")" "$(catf "$d/speed")Mb/s" "$(driver_of "$d")"
     done
 }
 
-jget() { "$ETHTOOL" "$2" 2>/dev/null | awk -v k="$1" '{line=$0; gsub(/^[ \t]+/,"",line); if (index(line,k":")==1) { sub(/^[^:]*:[ \t]*/,"",line); print line; exit }}'; }
+jget() { # JSON-escape helper
+    sed 's/\\/\\\\/g; s/"/\\"/g' <<<"$1"
+}
 
 cmd_info() {
-    have_ethtool || return 2
-    local i="${1:-}" json="${2:-}"
-    [[ "$i" == "--json" || "$i" == "-j" ]] && { json=1; i="${2:-}"; }
-    [[ "$i" == "--json" || "$i" == "-j" ]] && { json=1; i="${3:-}"; }
+    local i="" json=0 a
+    for a in "$@"; do
+        case "$a" in --json|-j) json=1 ;; *) i=$a ;; esac
+    done
     [[ -n "$i" ]] || { echo "Usage: $PROG info IFACE [--json]" >&2; return 1; }
-    if [[ "$json" == "--json" || "$json" == "-j" || "$json" == "1" ]]; then
-        cat <<EOF
-{"iface":"$i","driver":"$(jget driver "$i")","speed":"$(jget Speed "$i")","duplex":"$(jget Duplex "$i")","link":"$(jget 'Link detected' "$i")","mac":"$(jget 'MAC address' "$i")","autoneg":"$(jget 'Auto-negotiation' "$i")"}
-EOF
+    local d; d=$(iface_dir "$i") || return 2
+    local drv speed dup mac state oper carrier mtu ifindex
+    drv=$(driver_of "$d"); speed=$(catf "$d/speed"); dup=$(catf "$d/duplex")
+    mac=$(catf "$d/address"); state=$(link_state "$d"); oper=$(catf "$d/operstate")
+    carrier=$(catf "$d/carrier"); mtu=$(catf "$d/mtu"); ifindex=$(catf "$d/ifindex")
+    if [[ "$json" == 1 ]]; then
+        printf '{"iface":"%s","kind":"%s","driver":"%s","speed_mbps":%s,"duplex":"%s","mac":"%s","operstate":"%s","link":"%s","carrier":%s,"mtu":%s,"ifindex":%s}\n' \
+            "$(jget "$i")" "$(iface_kind "$d")" "$(jget "$drv")" \
+            "${speed:-null}" "$(jget "$dup")" "$(jget "$mac")" \
+            "$(jget "$oper")" "$(jget "$state")" \
+            "${carrier:-null}" "${mtu:-null}" "${ifindex:-null}"
     else
-        "$ETHTOOL" "$i" 2>/dev/null | grep -E 'driver:|Speed:|Duplex:|Link detected:|MAC address:|Auto-negotiation:' | head -10
+        printf '%-14s %s\n' Interface "$i"
+        printf '%-14s %s\n' Kind "$(iface_kind "$d")"
+        printf '%-14s %s\n' Driver "$drv"
+        printf '%-14s %s\n' Speed "${speed:-?} Mb/s"
+        printf '%-14s %s\n' Duplex "${dup:-?}"
+        printf '%-14s %s\n' MAC "$mac"
+        printf '%-14s %s (%s)\n' Link "$state" "$oper"
+        printf '%-14s %s\n' Carrier "${carrier:-?}"
+        printf '%-14s %s\n' MTU "$mtu"
+        printf '%-14s %s\n' IfIndex "$ifindex"
     fi
 }
 
 cmd_stats() {
-    have_ethtool || return 2
-    local i="${1:-}" json="${2:-}"
-    [[ "$i" == "--json" || "$i" == "-j" ]] && { json=1; i="${2:-}"; }
+    local i="" json=0 a
+    for a in "$@"; do
+        case "$a" in --json|-j) json=1 ;; *) i=$a ;; esac
+    done
     [[ -n "$i" ]] || { echo "Usage: $PROG stats IFACE [--json]" >&2; return 1; }
-    if [[ "$json" == "--json" || "$json" == "-j" || "$json" == "1" ]]; then
-        "$ETHTOOL" -S "$i" 2>/dev/null | awk -F: '/^[ \t]*[a-zA-Z_]/ && $0 !~ /:[ \t]*$/ {n++; k=$1; v=$2; gsub(/^[ \t]+|[ \t]+$/,"",k); gsub(/^[ \t]+|[ \t]+$/,"",v); gsub(/"/,"\\\"",k); gsub(/"/,"\\\"",v); printf "%s\"%s\":%s", (n>1?",":""), k, (v ~ /^[0-9.]+$/ ? v : "\"" v "\"")}' | sed 's/^/{/;s/$/}/' ; echo ''
+    local d; d=$(iface_dir "$i") || return 2
+    local s="$d/statistics"
+    [[ -d "$s" ]] || { echo "$PROG: no statistics for $i" >&2; return 2; }
+    # Standard counters present on virtually all drivers
+    local rxp rx_b rx_e rx_d rx_o rx_m rx_c rx_f
+    local txp tx_b tx_e tx_d tx_o tx_col tx_ab tx_carr
+    rxp=$(catf "$s/rx_packets");   rx_b=$(catf "$s/rx_bytes")
+    rx_e=$(catf "$s/rx_errors");   rx_d=$(catf "$s/rx_dropped")
+    rx_o=$(catf "$s/rx_over_errors"); rx_m=$(catf "$s/rx_missed_errors")
+    rx_c=$(catf "$s/rx_crc_errors");  rx_f=$(catf "$s/rx_frame_errors")
+    txp=$(catf "$s/tx_packets");   tx_b=$(catf "$s/tx_bytes")
+    tx_e=$(catf "$s/tx_errors");   tx_d=$(catf "$s/tx_dropped")
+    tx_o=$(catf "$s/tx_fifo_errors")
+    tx_col=$(catf "$s/tx_collisions"); tx_ab=$(catf "$s/tx_aborted_errors")
+    tx_carr=$(catf "$s/tx_carrier_errors")
+    if [[ "$json" == 1 ]]; then
+        printf '{"iface":"%s","rx":{"packets":%s,"bytes":%s,"errors":%s,"dropped":%s,"missed":%s,"crc":%s,"frame":%s,"over":%s},"tx":{"packets":%s,"bytes":%s,"errors":%s,"dropped":%s,"fifo":%s,"collisions":%s,"carrier":%s,"aborted":%s}}\n' \
+            "$(jget "$i")" "${rxp:-null}" "${rx_b:-null}" "${rx_e:-null}" "${rx_d:-null}" \
+            "${rx_m:-null}" "${rx_c:-null}" "${rx_f:-null}" "${rx_o:-null}" \
+            "${txp:-null}" "${tx_b:-null}" "${tx_e:-null}" "${tx_d:-null}" \
+            "${tx_o:-null}" "${tx_col:-null}" "${tx_carr:-null}" "${tx_ab:-null}"
     else
-        "$ETHTOOL" -S "$i" 2>/dev/null | grep -iE 'rx|tx|error|drop|crc' | head -20
+        printf '%-10s %16s %16s\n' COUNTER RX TX
+        printf '%-10s %16s %16s\n' packets "$rxp" "$txp"
+        printf '%-10s %16s %16s\n' bytes "$rx_b" "$tx_b"
+        printf '%-10s %16s %16s\n' errors "$rx_e" "$tx_e"
+        printf '%-10s %16s %16s\n' dropped "$rx_d" "$tx_d"
+        printf '%-10s %16s %16s\n' missed "$rx_m" -
+        printf '%-10s %16s %16s\n' crc/frame "$rx_c/$rx_f" -
+        printf '%-10s %16s %16s\n' fifo/over "$rx_o" "$tx_o"
+        printf '%-10s %16s %16s\n' coll/aborted/carrier - "$tx_col/$tx_ab/$tx_carr"
     fi
 }
 
 cmd_offload() {
-    have_ethtool || return 2
     local i="${1:-}"
     [[ -n "$i" ]] || { echo "Usage: $PROG offload IFACE" >&2; return 1; }
-    "$ETHTOOL" --show-offload "$i" 2>/dev/null | head -30
+    iface_dir "$i" >/dev/null || return 2
+    if command -v "$ETHTOOL" >/dev/null 2>&1; then
+        "$ETHTOOL" --show-offload "$i" 2>&1 | head -40
+    else
+        echo "$PROG: ethtool not installed — offload features require SIOCETHTOOL ioctls" >&2
+        echo "  (install ethtool, or read /sys/class/net/$i for standard counters)" >&2
+        return 2
+    fi
 }
 
 case "${1:-list}" in
