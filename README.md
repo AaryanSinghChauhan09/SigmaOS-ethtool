@@ -2,15 +2,10 @@
 
 - **Description:** Ethernet interface diagnostics — link, driver, stats, offload.
 - **Kind:** system_tool
-- **Language:** Rust · **Maturity:** Stable
-- **Implementation:** Rust crate — 1 source file(s), ~50 non-empty LOC + shell tool(s): `sigmaos-ethtool          Interfaces + link state
-  sigmaos-ethtool info IFACE [--json]  Driver/speed/duplex/MAC
-  sigmaos-ethtool stats IFACE [--json] RX/TX counters
-  sigmaos-ethtool offload IFACE        Offload features (ethtool ioctls)
-  -h, --help                           Show this help
-
-Reads /sys/class/net directly — no ethtool dependency for list/info/stats.
-Exit code: 0 ok, 1 usage, 2 sysfs unavailable / bad iface.
+- **Language:** Shell · **Maturity:** Stable
+- **Implementation:** bash tool — `sigmaos-ethtool` (~230 LOC, pure sysfs)
+- **Tests:** bash -n clean; live-verified
+- **Provides:** network_diagnostics
 
 ## CLI
 
@@ -18,10 +13,10 @@ Exit code: 0 ok, 1 usage, 2 sysfs unavailable / bad iface.
 sigmaos-ethtool list              List interfaces with link state
   sigmaos-ethtool info IFACE        Driver, speed, duplex, MAC
   sigmaos-ethtool stats IFACE       RX/TX packet/byte/error counters
-  sigmaos-ethtool offload IFACE     Offload feature flags
+  sigmaos-ethtool offload IFACE     Offload feature flags (ethtool ioctls)
   -h, --help                        Show this help
 
-Exit code: 0 ok, 1 usage, 2 ethtool missing / bad iface.
+Exit code: 0 ok, 1 usage, 2 sysfs unavailable / bad iface.
 ```
 
 ## Test evidence
