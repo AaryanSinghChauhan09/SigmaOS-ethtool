@@ -65,7 +65,7 @@ Architectural and reliability patterns inspired by mature open-source components
 ## What's next
 
 - **Declared maturity:** `Stable`
-- **Test evidence:** bash -n clean; live-verified where backend present
+- **Test evidence:** bash -n clean; live-verified /sys/class/net list/info/stats incl. --json on wireless iface
 - Regression-watch: keep parity audits green, respond to fleet issues, and document behavior changes in `wiki/`.
 - Agent entry points: `AGENTS.md` (rules), `STATUS.md` (current state + fleet connections), `COMPONENT.toml` (contract), `wiki/` (full docs).
 
