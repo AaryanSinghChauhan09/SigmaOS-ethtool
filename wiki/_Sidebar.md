@@ -1,6 +1,7 @@
 ## SigmaOS-ethtool
 
 - [Home](Home.md)
+- [Development-Plan](Development-Plan.md) — SigmaOS-ethtool — Development Plan
 - [ethtool_Wiki](ethtool_Wiki.md) — SigmaOS-ethtool Component Wiki
 
 ## Fleet
