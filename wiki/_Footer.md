@@ -1,0 +1,1 @@
+**SigmaOS-ethtool** · [Repository](https://github.com/AaryanSinghChauhan09/SigmaOS-ethtool) · [Issues](https://github.com/AaryanSinghChauhan09/SigmaOS-ethtool/issues) · [SigmaOS Wiki](https://github.com/AaryanSinghChauhan09/SigmaOS/wiki)
